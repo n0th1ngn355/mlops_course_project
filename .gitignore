@@ -15,6 +15,7 @@ tmp/
 # Local environment
 .env
 .env.*
+.env *
 !.env.example
 
 Задание.txt

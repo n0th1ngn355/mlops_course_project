@@ -12,22 +12,55 @@
 
 В качестве модели используется простой `scikit-learn` pipeline: `TfidfVectorizer` плюс классификатор. Это намеренно простая модель, потому что в задании оценивается инфраструктурный цикл, а не качество NLP-исследования.
 
-## 1. Локальное окружение
+## Результаты запуска
 
-Рекомендуется Python 3.11.
+Ниже приведены скриншоты из ClearML и UI, подтверждающие прохождение основных этапов.
+
+**Dataset в ClearML**
+
+![Dataset в ClearML](images/dataset.png)
+
+**ClearML Agent и очередь `students`**
+
+![Worker and queue](images/worker_and_queue.png)
+
+**Два разных эксперимента**
+
+![Two experiments](images/2_experiments.png)
+
+**Итоговые метрики экспериментов**
+
+![Final metrics](images/final_metrics.png)
+
+**Лучшая опубликованная модель**
+
+![Best model](images/best_model.png)
+
+**Streamlit UI через HTTP endpoint**
+
+![Streamlit UI](images/streamlit_ui.png)
+
+## Структура Docker-файлов
+
+В проекте два compose-файла, потому что они отвечают за разные слои:
+
+- `docker-compose.clearml.yml` — инфраструктура ClearML: Web UI, API Server, Fileserver, Mongo, Redis, Elasticsearch.
+- `docker-compose.project.yml` — контейнеры проекта: запуск скриптов, ClearML Agent, Streamlit UI.
+
+Так ClearML Server можно поднять один раз и не трогать, а проектные контейнеры пересобирать и запускать отдельно.
+
+## 1. Запуск ClearML Server
+
+Скопируйте `.env.example` в `.env`:
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+copy .env.example .env
 ```
 
-## 2. ClearML Server
-
-Скопируйте `.env.example` в `.env`, затем поднимите ClearML:
+Поднимите ClearML-инфраструктуру:
 
 ```bash
-docker compose up -d
+docker compose -f docker-compose.clearml.yml up -d
 ```
 
 Локальные адреса:
@@ -36,37 +69,29 @@ docker compose up -d
 - API: <http://localhost:8008>
 - Files: <http://localhost:8081>
 
-В UI откройте `Settings -> Workspace -> Create new credentials`.
-После этого выполните:
-
-```bash
-clearml-init
-```
-
-Или заполните переменные окружения в `.env`:
+В ClearML UI откройте `Settings -> Workspace -> Create new credentials`.
+Запишите credentials в `.env`:
 
 ```bash
 CLEARML_API_ACCESS_KEY=...
 CLEARML_API_SECRET_KEY=...
 ```
 
-## 3. ClearML Agent и очередь
+Адреса ClearML для контейнеров проекта уже заданы в `docker-compose.project.yml` через внутренние Docker-имена сервисов: `apiserver`, `webserver`, `fileserver`. В `.env` нужно хранить credentials и runtime ID serving controller после его создания.
 
-Создайте очередь `students` через UI или просто запустите агента на эту очередь:
+## 2. Сборка контейнера проекта
+
+Контейнер проекта содержит Python 3.11, зависимости, `clearml-agent`, `clearml-serving`, код обучения и UI.
 
 ```bash
-clearml-agent daemon --queue students --docker python:3.11-slim
+docker compose -f docker-compose.project.yml build
 ```
 
-Проверка этапа:
+Дальше все команды можно выполнять без локальной установки Python.
 
-- в ClearML UI открыт раздел `Workers & Queues`
-- виден активный agent
-- очередь `students` существует
+## 3. Загрузка Dataset в ClearML
 
-## 4. Dataset в ClearML
-
-В проекте уже есть небольшой CSV:
+В проекте есть небольшой CSV:
 
 ```text
 data/sentiment_sample.csv
@@ -75,50 +100,65 @@ data/sentiment_sample.csv
 Загрузите его как версионированный ClearML Dataset:
 
 ```bash
-python scripts/create_dataset.py --dataset-version 1.0.0
+docker compose -f docker-compose.project.yml run --rm project python scripts/create_dataset.py --dataset-version 1.0.0
 ```
 
-Скрипт выведет `Dataset id`. Сохраните его, он нужен для обучения:
+Скрипт выведет `Dataset id`. Сохраните его:
 
 ```text
 Dataset id: <DATASET_ID>
 ```
 
-Проверка этапа:
+Проверка:
 
 - Dataset виден в ClearML UI в разделе `Datasets`
-- version равна `1.0.0`
+- Dataset имеет version `1.0.0`
 - в Dataset есть preview и распределение классов
 
-## 5. Обучение через ClearML Agent
+## 4. Запуск ClearML Agent
 
-Один эксперимент можно отправить в очередь так:
+Создайте очередь `students`:
 
 ```bash
-python -m src.train --remote --dataset-id <DATASET_ID> --queue students
+docker compose -f docker-compose.project.yml run --rm project python scripts/create_queue.py --queue students
 ```
 
-Для обязательных двух разных экспериментов:
+Поднимите agent, который слушает очередь `students`:
 
 ```bash
-python scripts/submit_experiments.py --dataset-id <DATASET_ID> --queue students
+docker compose -f docker-compose.project.yml up agent
+```
+
+Проверка:
+
+- в ClearML UI открыт раздел `Workers & Queues`
+- виден активный worker
+- есть очередь `students`
+
+## 5. Обучение через Agent
+
+В отдельном терминале отправьте два эксперимента в очередь:
+
+```bash
+docker compose -f docker-compose.project.yml run --rm project python scripts/submit_experiments.py --dataset-id <DATASET_ID> --queue students
 ```
 
 Скрипт отправит два task с разными параметрами:
 
-- `sentiment-tfidf-logreg-unigram`
-- `sentiment-tfidf-logreg-bigram`
+- `sentiment-word-logreg-unigram`
+- `sentiment-char-nb-ngrams`
 
-Проверка этапа в ClearML UI:
+Проверка в ClearML UI:
 
-- задачи выполнены агентом, а не локально
+- задачи выполнены agent'ом, а не локально
 - видны разные гиперпараметры
-- залогированы `accuracy` и `f1_macro`
+- залогированы графики `learning_curve/accuracy` и `learning_curve/f1_macro`
+- залогированы итоговые `final_metrics/accuracy` и `final_metrics/f1_macro`
 - есть confusion matrix как изображение
 - есть artifact `model_joblib_artifact`
 - есть ClearML OutputModel с именем `Sentiment TF-IDF Classifier`
 
-## 6. Model Registry
+## 6. Публикация модели в Model Registry
 
 После обучения в консоли task будет строка:
 
@@ -129,10 +169,10 @@ clearml_output_model_id=<MODEL_ID>
 Выберите лучший эксперимент по `f1_macro` или `accuracy`, затем опубликуйте его модель:
 
 ```bash
-python scripts/publish_model.py --model-id <MODEL_ID> --tag best --tag production-candidate
+docker compose -f docker-compose.project.yml run --rm project python scripts/publish_model.py --model-id <MODEL_ID> --tag best --tag production-candidate
 ```
 
-Проверка этапа:
+Проверка:
 
 - модель видна в `Models / Registry`
 - модель опубликована
@@ -141,39 +181,47 @@ python scripts/publish_model.py --model-id <MODEL_ID> --tag best --tag productio
 
 ## 7. ClearML Serving
 
-Установите CLI serving-компонента:
-
-```bash
-pip install -r requirements-serving.txt
-```
-
 Создайте serving controller:
 
 ```bash
-clearml-serving create --name "Sentiment Text Serving"
+docker compose -f docker-compose.project.yml run --rm project clearml-serving create --name "Sentiment Text Serving"
 ```
 
-Команда вернет `SERVING_ID`. Добавьте опубликованную модель из Registry в endpoint:
+Команда вернет `SERVING_ID`.
+
+Добавьте опубликованную модель из Registry в endpoint:
 
 ```bash
-clearml-serving --id <SERVING_ID> model auto-update --engine sklearn --endpoint sentiment-classifier --published --project "Text Classification MLOps" --name "Sentiment TF-IDF Classifier" --max-versions 5 --preprocess serving/preprocess.py
+docker compose -f docker-compose.project.yml run --rm project clearml-serving --id <SERVING_ID> model auto-update --engine sklearn --endpoint sentiment-classifier --published --project "Text Classification MLOps" --name "Sentiment TF-IDF Classifier" --max-versions 5 --preprocess serving/preprocess.py
 ```
 
 Проверьте конфигурацию endpoint:
 
 ```bash
-clearml-serving --id <SERVING_ID> model list
+docker compose -f docker-compose.project.yml run --rm project clearml-serving --id <SERVING_ID> model list
 ```
 
-Дальше нужно поднять ClearML Serving inference service согласно официальному механизму ClearML Serving. В зависимости от окружения это может быть Kubernetes deployment или Docker deployment. Главное требование для проверки: inference service должен загрузить опубликованную модель из ClearML Registry, а не локальный `.joblib`.
+Запишите `SERVING_ID` в `.env`:
+
+```bash
+CLEARML_SERVING_TASK_ID=<SERVING_ID>
+```
+
+
+Поднимите ClearML Serving inference service:
+
+```bash
+docker compose -f docker-compose.project.yml up serving
+```
+
 
 Пример HTTP-запроса:
 
 ```bash
-python scripts/request_prediction.py --endpoint-url http://localhost:8082/serve/sentiment-classifier/1 --text "The app is fast and easy to use."
+docker compose -f docker-compose.project.yml run --rm project python scripts/request_prediction.py --text "The app is fast and easy to use."
 ```
 
-Пример `curl`:
+Пример `curl` с хоста:
 
 ```bash
 curl -X POST "http://localhost:8082/serve/sentiment-classifier/1" -H "Content-Type: application/json" -d "{\"text\":\"The package arrived broken and nobody helped me.\"}"
@@ -184,41 +232,21 @@ curl -X POST "http://localhost:8082/serve/sentiment-classifier/1" -H "Content-Ty
 UI не загружает модель напрямую. Он отправляет HTTP-запрос в serving endpoint.
 
 ```bash
-streamlit run app/streamlit_app.py
+docker compose -f docker-compose.project.yml up ui
 ```
 
-Если endpoint отличается от значения по умолчанию, задайте его в UI или через переменную:
+Откройте:
 
-```bash
-set SENTIMENT_ENDPOINT_URL=http://localhost:8082/serve/sentiment-classifier/1
-streamlit run app/streamlit_app.py
+```text
+http://localhost:8501
 ```
 
-Проверка этапа:
+Если endpoint отличается от значения по умолчанию, укажите его в поле `Endpoint URL` в интерфейсе.
+
+Проверка:
 
 - есть поле ввода текста
 - есть кнопка `Predict`
 - отображается label
 - отображается latency
 - если endpoint недоступен, UI показывает ошибку
-
-## Соответствие заданию
-
-- Этап 0: `docker-compose.yml`, `clearml-init`, `clearml-agent daemon --queue students`
-- Этап 1: `scripts/create_dataset.py`, `data/sentiment_sample.csv`
-- Этап 2: `src/train.py`, `scripts/submit_experiments.py`
-- Этап 3: `scripts/publish_model.py`
-- Этап 4: `serving/preprocess.py`, команды `clearml-serving`
-- Этап 5: `app/streamlit_app.py`
-
-## Что адаптировано из рекомендованного репозитория
-
-Из `levkovalenko/ya.camp.2025-clearml` взяты подходы, а не готовая задача:
-
-- структура работы с `Dataset.create`, `Dataset.get`, `dataset.finalize`
-- паттерн `Task.init`, `task.connect`, логирование метрик и артефактов
-- сохранение sklearn-модели через `OutputModel`
-- схема `clearml-serving model auto-update` с preprocess-классом
-
-Код в этом проекте адаптирован под отдельную задачу классификации коротких текстов.
-

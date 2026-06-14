@@ -1,0 +1,84 @@
+name: clearml-text-classification-project
+
+services:
+  project:
+    build:
+      context: .
+    image: clearml-text-classification-project:latest
+    working_dir: /workspace
+    environment:
+      CLEARML_WEB_HOST: http://webserver:80
+      CLEARML_API_HOST: http://apiserver:8008
+      CLEARML_FILES_HOST: http://fileserver:8081
+      CLEARML_API_ACCESS_KEY: ${CLEARML_API_ACCESS_KEY:-}
+      CLEARML_API_SECRET_KEY: ${CLEARML_API_SECRET_KEY:-}
+      PYTHONPATH: /workspace
+      SENTIMENT_ENDPOINT_URL: http://serving:8082/serve/sentiment-classifier/1
+    volumes:
+      - .:/workspace
+    networks:
+      - clearml-text-classification_default
+
+  agent:
+    image: clearml-text-classification-project:latest
+    working_dir: /workspace
+    command: clearml-agent daemon --queue students --foreground
+    environment:
+      CLEARML_WEB_HOST: http://webserver:80
+      CLEARML_API_HOST: http://apiserver:8008
+      CLEARML_FILES_HOST: http://fileserver:8081
+      CLEARML_API_ACCESS_KEY: ${CLEARML_API_ACCESS_KEY:-}
+      CLEARML_API_SECRET_KEY: ${CLEARML_API_SECRET_KEY:-}
+      CLEARML_AGENT_GIT_USER: ${CLEARML_AGENT_GIT_USER:-}
+      CLEARML_AGENT_GIT_PASS: ${CLEARML_AGENT_GIT_PASS:-}
+      PYTHONPATH: /workspace
+    volumes:
+      - .:/workspace
+      - clearml_agent_cache:/root/.clearml
+    networks:
+      - clearml-text-classification_default
+    depends_on:
+      - project
+
+  ui:
+    image: clearml-text-classification-project:latest
+    working_dir: /workspace
+    command: streamlit run app/streamlit_app.py --server.address 0.0.0.0 --server.port 8501
+    environment:
+      SENTIMENT_ENDPOINT_URL: http://serving:8082/serve/sentiment-classifier/1
+      PYTHONPATH: /workspace
+    volumes:
+      - .:/workspace
+    ports:
+      - "8501:8501"
+    networks:
+      - clearml-text-classification_default
+    depends_on:
+      - serving
+
+  serving:
+    image: clearml-text-classification-project:latest
+    working_dir: /workspace
+    command: uvicorn clearml_serving.serving.main:app --host 0.0.0.0 --port 8082
+    environment:
+      CLEARML_WEB_HOST: http://webserver:80
+      CLEARML_API_HOST: http://apiserver:8008
+      CLEARML_FILES_HOST: http://fileserver:8081
+      CLEARML_API_ACCESS_KEY: ${CLEARML_API_ACCESS_KEY:-}
+      CLEARML_API_SECRET_KEY: ${CLEARML_API_SECRET_KEY:-}
+      CLEARML_SERVING_TASK_ID: ${CLEARML_SERVING_TASK_ID:-}
+      CLEARML_SERVING_POLL_FREQ: ${CLEARML_SERVING_POLL_FREQ:-0.1}
+      PYTHONPATH: /workspace
+    volumes:
+      - .:/workspace
+    ports:
+      - "8082:8082"
+    networks:
+      - clearml-text-classification_default
+
+networks:
+  clearml-text-classification_default:
+    external: true
+
+volumes:
+  clearml_agent_cache:

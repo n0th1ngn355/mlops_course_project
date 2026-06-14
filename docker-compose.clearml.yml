@@ -100,4 +100,3 @@ volumes:
   clearml_elastic:
   clearml_mongo_db:
   clearml_mongo_configdb:
-

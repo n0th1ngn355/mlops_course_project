@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import time
 
 import requests
@@ -8,7 +9,10 @@ import requests
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Call the ClearML Serving endpoint over HTTP.")
-    parser.add_argument("--endpoint-url", default="http://localhost:8082/serve/sentiment-classifier/1")
+    parser.add_argument(
+        "--endpoint-url",
+        default=os.getenv("SENTIMENT_ENDPOINT_URL", "http://localhost:8082/serve/sentiment-classifier/1"),
+    )
     parser.add_argument("--text", default="The app is fast and easy to use.")
     return parser.parse_args()
 
@@ -25,4 +29,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

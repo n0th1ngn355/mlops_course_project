@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import joblib
 import matplotlib.pyplot as plt
 import pandas as pd
 from clearml import Dataset, Logger, OutputModel, Task
+from sklearn.base import clone
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import ConfusionMatrixDisplay, accuracy_score, confusion_matrix, f1_score
@@ -27,7 +29,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--test-size", type=float, default=0.30)
     parser.add_argument("--random-state", type=int, default=42)
     parser.add_argument("--max-features", type=int, default=2000)
+    parser.add_argument("--analyzer", choices=["word", "char_wb"], default="word")
+    parser.add_argument("--ngram-min", type=int, default=1)
     parser.add_argument("--ngram-max", type=int, default=1)
+    parser.add_argument("--eval-steps", type=int, default=8)
     parser.add_argument("--model-type", choices=["logreg", "nb"], default="logreg")
     parser.add_argument("--logreg-c", type=float, default=1.0)
     parser.add_argument("--model-name", default="Sentiment TF-IDF Classifier")
@@ -64,7 +69,8 @@ def build_pipeline(args: argparse.Namespace) -> Pipeline:
                     lowercase=True,
                     strip_accents="unicode",
                     max_features=args.max_features,
-                    ngram_range=(1, args.ngram_max),
+                    analyzer=args.analyzer,
+                    ngram_range=(args.ngram_min, args.ngram_max),
                 ),
             ),
             ("classifier", classifier),
@@ -90,14 +96,31 @@ def load_dataset(dataset_id: str, data_file: str) -> pd.DataFrame:
     return frame
 
 
+def stratified_prefix(
+    train_x: pd.Series,
+    train_y: pd.Series,
+    fraction: float,
+    random_state: int,
+) -> tuple[pd.Series, pd.Series]:
+    frame = pd.DataFrame({"text": train_x, "label": train_y}).reset_index(drop=True)
+    parts = []
+    for _, group in frame.groupby("label", sort=True):
+        sample_size = max(1, int(round(len(group) * fraction)))
+        sample_size = min(sample_size, len(group))
+        parts.append(group.sample(n=sample_size, random_state=random_state))
+
+    subset = pd.concat(parts).sample(frac=1.0, random_state=random_state).reset_index(drop=True)
+    return subset["text"], subset["label"]
+
+
 def main() -> None:
+    task = Task.init(
+        project_name="Text Classification MLOps",
+        task_name="sentiment-tfidf",
+        output_uri=os.getenv("CLEARML_FILES_HOST", True),
+    )
     args = parse_args()
 
-    task = Task.init(
-        project_name=args.project_name,
-        task_name=args.task_name,
-        output_uri=True,
-    )
     task.add_requirements("numpy", "1.26.4")
     task.add_requirements("scikit-learn", "1.2.2")
     task.add_requirements("pandas", "2.2.3")
@@ -126,13 +149,41 @@ def main() -> None:
     )
 
     pipeline = build_pipeline(args)
+    eval_steps = max(2, args.eval_steps)
+    learning_curve_rows = []
+    for iteration in range(1, eval_steps + 1):
+        fraction = iteration / eval_steps
+        subset_x, subset_y = stratified_prefix(
+            train_x,
+            train_y,
+            fraction=fraction,
+            random_state=args.random_state + iteration,
+        )
+        step_pipeline = clone(pipeline)
+        step_pipeline.fit(subset_x, subset_y)
+        step_pred_y = step_pipeline.predict(test_x)
+        step_accuracy = accuracy_score(test_y, step_pred_y)
+        step_f1 = f1_score(test_y, step_pred_y, average="macro")
+        logger.report_scalar("learning_curve", "accuracy", step_accuracy, iteration=iteration)
+        logger.report_scalar("learning_curve", "f1_macro", step_f1, iteration=iteration)
+        logger.report_scalar("learning_curve", "train_samples", len(subset_x), iteration=iteration)
+        learning_curve_rows.append(
+            {
+                "iteration": iteration,
+                "train_fraction": fraction,
+                "train_samples": len(subset_x),
+                "accuracy": step_accuracy,
+                "f1_macro": step_f1,
+            }
+        )
+
     pipeline.fit(train_x, train_y)
 
     pred_y = pipeline.predict(test_x)
     accuracy = accuracy_score(test_y, pred_y)
     f1 = f1_score(test_y, pred_y, average="macro")
-    logger.report_scalar("metrics", "accuracy", accuracy, iteration=0)
-    logger.report_scalar("metrics", "f1_macro", f1, iteration=0)
+    logger.report_scalar("final_metrics", "accuracy", accuracy, iteration=eval_steps)
+    logger.report_scalar("final_metrics", "f1_macro", f1, iteration=eval_steps)
 
     labels = sorted(frame["label"].unique())
     cm = confusion_matrix(test_y, pred_y, labels=labels)
@@ -160,7 +211,10 @@ def main() -> None:
     )
 
     metrics_path = output_dir / "metrics.csv"
-    pd.DataFrame([{"accuracy": accuracy, "f1_macro": f1}]).to_csv(metrics_path, index=False)
+    pd.DataFrame(learning_curve_rows + [{"iteration": "final", "accuracy": accuracy, "f1_macro": f1}]).to_csv(
+        metrics_path,
+        index=False,
+    )
     task.upload_artifact("metrics", artifact_object=str(metrics_path))
 
     model_path = output_dir / "model.joblib"
@@ -172,7 +226,10 @@ def main() -> None:
         name=args.model_name,
         framework="scikit-learn",
     )
-    output_model.update_weights(weights_filename=str(model_path))
+    output_model.update_weights(
+        weights_filename=str(model_path),
+        upload_uri=os.getenv("CLEARML_FILES_HOST"),
+    )
 
     print(f"accuracy={accuracy:.4f}")
     print(f"f1_macro={f1:.4f}")
