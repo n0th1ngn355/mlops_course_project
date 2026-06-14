@@ -18,27 +18,27 @@
 
 **Dataset в ClearML**
 
-![Dataset в ClearML](images/dataset.png)
+<img src="./images/dataset.png" alt="Dataset в ClearML" width="900">
 
 **ClearML Agent и очередь `students`**
 
-![Worker and queue](images/worker_and_queue.png)
+<img src="./images/worker_and_queue.png" alt="ClearML Agent и очередь students" width="900">
 
 **Два разных эксперимента**
 
-![Two experiments](images/2_experiments.png)
+<img src="./images/2_experiments.png" alt="Два разных эксперимента" width="900">
 
 **Итоговые метрики экспериментов**
 
-![Final metrics](images/final_metrics.png)
+<img src="./images/final_metrics.png" alt="Итоговые метрики экспериментов" width="900">
 
 **Лучшая опубликованная модель**
 
-![Best model](images/best_model.png)
+<img src="./images/best_model.png" alt="Лучшая опубликованная модель" width="900">
 
 **Streamlit UI через HTTP endpoint**
 
-![Streamlit UI](images/streamlit_ui.png)
+<img src="./images/streamlit_ui.png" alt="Streamlit UI через HTTP endpoint" width="900">
 
 ## Структура Docker-файлов
 
