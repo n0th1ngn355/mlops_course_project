@@ -1,0 +1,20 @@
+.reference/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local ClearML/runtime state
+clearml.conf
+.clearml/
+outputs/
+models/
+tmp/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+Задание.txt

@@ -1,0 +1,32 @@
+text,label
+"I loved the product. Delivery was fast and everything worked perfectly.",positive
+"The interface is clean and the app responds quickly.",positive
+"Support answered my question in minutes and solved the problem.",positive
+"The movie was surprisingly warm, funny, and well acted.",positive
+"This course helped me understand the topic much better.",positive
+"The headphones sound clear and the battery lasts all day.",positive
+"The update made the workflow smoother and easier to use.",positive
+"The hotel room was clean, quiet, and comfortable.",positive
+"I am happy with the purchase and would recommend it.",positive
+"The documentation is clear and the examples are useful.",positive
+"The package arrived broken and nobody helped me.",negative
+"The service was slow, confusing, and very frustrating.",negative
+"I regret buying this device because it stopped working after one day.",negative
+"The food was cold and the staff ignored our table.",negative
+"The app crashes every time I try to upload a file.",negative
+"The book was boring and the ending made no sense.",negative
+"The keyboard feels cheap and several keys are unreliable.",negative
+"The instructions are unclear and the setup failed twice.",negative
+"The delivery was late and the box was damaged.",negative
+"I had a terrible experience and will not use this again.",negative
+"The product is okay, but the setup takes some time.",neutral
+"The package arrived today and I have not tested it yet.",neutral
+"The article lists several options without recommending one.",neutral
+"The meeting was moved from Monday to Wednesday.",neutral
+"The application includes a dashboard and export button.",neutral
+"The phone has a large screen and a plastic body.",neutral
+"The dataset contains short reviews with three labels.",neutral
+"The train leaves at noon and arrives in the evening.",neutral
+"The report describes current usage statistics.",neutral
+"The account was created and the profile is empty.",neutral
+
